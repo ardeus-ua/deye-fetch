@@ -33,6 +33,9 @@ const dry = args.includes('--dry');
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
+// Замінені інвертори: старий серійник -> новий, щоб не переписувати секрети
+const REPLACED = { '2407021154': '2609067413' }; // drag2a, Ліфт п1
+
 function loadTargets() {
     const e = process.env;
     const list = e.TARGETS
@@ -41,7 +44,7 @@ function loadTargets() {
     const defaultAccount = { appId: e.DEYE_APP_ID, appSecret: e.DEYE_APP_SECRET, email: e.DEYE_EMAIL, password: e.DEYE_PASSWORD };
     return list.map((t, i) => {
         const name = t.name || `target${i + 1}`;
-        const devices = (t.devices || []).map(s => String(s).trim()).filter(Boolean);
+        const devices = (t.devices || []).map(s => String(s).trim()).filter(Boolean).map(s => REPLACED[s] || s);
         const account = t.deye || defaultAccount;
         for (const [k, v] of Object.entries({ url: t.url, token: t.token, appId: account.appId, appSecret: account.appSecret, email: account.email, password: account.password })) {
             if (!v) throw new Error(`${name}: ${k} is not set`);
