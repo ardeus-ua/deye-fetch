@@ -5,6 +5,8 @@ name: Deye fetch
 # Розклад GitHub запізнюється на 5-20 хв, тому точність дає не cron, а цикл усередині: один запуск
 # працює ~5 г 50 хв (ліміт задачі — 6 г) і в кінці сам запускає наступний (workflow_dispatch).
 # Щогодинний cron — сторож: якщо ланцюжок обірвався, підхопить протягом години.
+# Цикл упав за перші 10 хв (зазвичай помилка в секретах) або запуск скасовано — наступний одразу
+# не стартуємо, інакше вийшов би безперервний перезапуск; спробує cron.
 # concurrency: одночасно працює один запуск, ще один чекає в черзі — дублів запитів до Deye немає.
 
 on:
@@ -28,6 +30,7 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Fetch loop
+        id: fetch
         env:
           DEYE_APP_ID: ${{ secrets.DEYE_APP_ID }}
           DEYE_APP_SECRET: ${{ secrets.DEYE_APP_SECRET }}
@@ -37,7 +40,9 @@ jobs:
           DEYE_DEVICES: ${{ secrets.DEYE_DEVICES }}   # старий формат на один сайт — якщо TARGETS не задано
           INGEST_URL: ${{ secrets.INGEST_URL }}
           INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
-        run: node fetch.mjs --minutes 350
+        run: |
+          echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          node fetch.mjs --minutes 350
 
       - name: Keep repo active
         run: |
@@ -50,7 +55,14 @@ jobs:
           fi
 
       - name: Start next run
-        if: always()
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run deye.yml --ref ${{ github.ref_name }} --repo ${{ github.repository }}
+          OUTCOME: ${{ steps.fetch.outcome }}
+        run: |
+          now=$(date +%s)
+          if [ "$OUTCOME" != success ] && [ $(( now - ${STARTED:-$now} )) -lt 600 ]; then
+            echo "::warning::Fetch loop failed early, not restarting. The hourly schedule will retry."
+            exit 0
+          fi
+          gh workflow run deye.yml --ref ${{ github.ref_name }} --repo ${{ github.repository }}
